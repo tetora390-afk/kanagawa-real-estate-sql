@@ -19,7 +19,7 @@ WITH date_and_age AS (
 )
 SELECT
 -- 駅×築年数×戦前判定×駅距離で戦前判定がTRUEの場合も入れる
-cln_nearest_station_name, building_age, COALESCE(is_building_year_beforewar, FALSE), cln_nearest_station_distance_min,
+cln_nearest_station_name, building_age, COALESCE(is_building_year_beforewar, FALSE) AS is_building_year_beforewar, cln_nearest_station_distance_min,
 COUNT(*) AS cnt, -- 件数
 ROUND(AVG(cln_trade_price_total) / 10000)::INTEGER AS avg_man_price, -- 平均価格
 ROUND((PERCENTILE_CONT(0.25) WITHIN GROUP (ORDER BY cln_trade_price_total) / 10000))::INTEGER AS q1_man_price, -- Q1
@@ -31,5 +31,5 @@ WHERE cln_nearest_station_name IS NOT NULL
   AND (property_type = '宅地(土地と建物)' OR property_type = '中古マンション等') -- 建物を含む取引に限定
   AND NOT is_future -- 築年数がマイナスの物件を除外
   AND NOT COALESCE(is_duplicate, FALSE) -- 重複判定がTRUE以外に限定
-GROUP BY cln_nearest_station_name, building_age, is_building_year_beforewar, cln_nearest_station_distance_min
+GROUP BY cln_nearest_station_name, building_age, COALESCE(is_building_year_beforewar, FALSE), cln_nearest_station_distance_min
 HAVING COUNT(*) >= 3; -- 取引件数が3件以上に限定
