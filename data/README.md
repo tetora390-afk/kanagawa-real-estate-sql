@@ -1,90 +1,108 @@
-# kanagawa-real-estate-sql
+# data フォルダについて
 
-神奈川県の不動産取引データ(約21.7万行)を、PostgreSQL でクレンジングして、
-**駅 × 築年数 × 駅距離**ごとの価格表(VIEW)を作った練習プロジェクトです。
+このフォルダには、分析に使ったデータのサンプルと、データの出典・再現方法のメモを置いています。
 
-Cleaning and analysis of Kanagawa real estate transaction data with PostgreSQL.
+## 入っているもの
 
-## やったこと
+| ファイル | 中身 |
+|---|---|
+| `sample_raw.csv` | クレンジング**前**のデータ(`kanagawa_raw`)の **1,500行のサンプル** |
+| `sample.csv` | 同じ1,500行の、クレンジング**後**(`kanagawa_clean`)の結果 |
 
-1. **クレンジング**(`sql/01_clean.sql`)
-   全角・半角のばらつき、「2,000㎡以上」「30分～60分」「戦前」のような文字列を、集計できる数値や日付に直しました。
-   元の列は残して、整えた列は `cln_` を付けた名前で追加しています。
-2. **重複の判定**
-   全部の列が同じ行(971件)は、削除せずに **2件目以降にフラグ(`is_duplicate`)** を付けました。
-   同じマンションの別の部屋の可能性もあるためです。
-3. **価格表(VIEW)の作成**(`sql/02_view.sql`)
-   駅・築年数・駅距離ごとに、件数・平均・中央値・Q1・Q3・最大・最小(万円)を出します。
+`all_id` が同じ行どうしが対応しています。`sample_raw.csv` に `sql/01_clean.sql` を実行すると、`sample.csv` と同じ結果になります。
 
-使っているもの: PostgreSQL(16 で動作確認)/ `REGEXP_REPLACE`、`NORMALIZE`、`ROW_NUMBER`(ウィンドウ関数)、`PERCENTILE_CONT`、CTE
+元のデータ(約21.7万行、1ファイル約50MB)は、サイズが大きいので **このリポジトリには入れていません**。
 
-## 結果の例
-
-川崎駅から10分の物件(宅地の土地と建物・中古マンション)の、築年数ごとの価格です。
-全データ(約21.7万行)で実行した結果から、一部を抜き出しています。単位は万円です。
-
-```sql
-SELECT building_age, cnt, avg_man_price, median_man_price, q1_man_price, q3_man_price
-FROM v_station_buildingyear_distance
-WHERE cln_nearest_station_name = '川崎'
-  AND cln_nearest_station_distance_min = 10
-  AND NOT is_building_year_beforewar
-ORDER BY building_age;
-```
-
-| 築年数 | 件数 | 平均 | 中央値 | Q1 | Q3 |
-|---:|---:|---:|---:|---:|---:|
-| 0 | 8 | 14,588 | 3,500 | 3,375 | 8,850 |
-| 5 | 10 | 3,260 | 3,300 | 2,425 | 3,400 |
-| 10 | 13 | 3,769 | 3,400 | 2,500 | 5,100 |
-| 22 | 3 | 3,047 | 3,300 | 1,920 | 4,300 |
-| 35 | 9 | 1,118 | 1,000 | 810 | 1,300 |
-
-**気づいたこと**
-
-- 築0年は、平均(14,588万円)が中央値(3,500万円)より大きく離れています。8億円(80,000万円)の取引が1件入っているためです。平均だけだと実態を見誤るので、**中央値と四分位も出す**ようにしました。
-- 築20年前後の行は、川崎では件数が3件に届かず表に出ません。「3件以上」に絞っているので、**件数の少ない組み合わせは出てきません**。
-
-## フォルダ構成
-
-```
-.
-├── README.md
-├── LICENSE
-├── sql/
-│   ├── 00_create_raw.sql      生データを取り込むテーブルを作る
-│   ├── 01_clean.sql           クレンジング(kanagawa_clean を作る)
-│   └── 02_view.sql            価格表の VIEW を作る
-├── docs/
-│   └── cleansing_rules.md     クレンジング内容の一覧
-└── data/
-    ├── README.md              出典・ライセンス・再現手順
-    ├── sample_raw.csv         クレンジング前の1,500行
-    └── sample.csv             クレンジング後の1,500行
-```
-
-## 試してみる
-
-サンプル(1,500行)で、クレンジングと VIEW を作れます。手順は [`data/README.md`](data/README.md) にあります。
-
-```bash
-createdb kanagawa_portfolio
-psql -d kanagawa_portfolio -f sql/00_create_raw.sql
-psql -d kanagawa_portfolio -c "\copy public.kanagawa_raw FROM 'data/sample_raw.csv' WITH (FORMAT csv, HEADER true, ENCODING 'UTF8')"
-psql -d kanagawa_portfolio -f sql/01_clean.sql
-psql -d kanagawa_portfolio -f sql/02_view.sql
-```
-
-サンプルでは VIEW は41行になります(全データでは18,546行)。
-サンプルは動作確認用で、全体の傾向を表すものではありません。
+`all_id` は、元データにはない列です。取り込んだ順に付けた連番(SERIAL)で、
+重複判定で「どちらを1件目にするか」を決めるために使っています。
+サンプルの `all_id` は、全データ(約21.7万行)の中での番号です(1〜1,500ではありません)。
 
 ## 出典・ライセンス
 
-- 出典: [国土交通省 不動産情報ライブラリ](https://www.reinfolib.mlit.go.jp/) / [PDL1.0](https://www.digital.go.jp/resources/open_data/public_data_license_v1.0)
-- 「不動産価格(取引価格・成約価格)情報の検索・ダウンロード」をもとに作成(取得時期: 2026年12月15日)
-- 本リポジトリのデータは、上記を**加工して作成**したものです。
-- 本リポジトリのデータは、個人で作成したものであり、**国土交通省は共催、参加、後援、協賛、監修等を一切行っていません**。
-- コード・ドキュメントは MIT ライセンス、`data/` のデータは出典元の条件(PDL1.0)に従います。
-- 詳しくは [`data/README.md`](data/README.md) を見てください。
+### 出典
 
+- 出典: [国土交通省 不動産情報ライブラリ](https://www.reinfolib.mlit.go.jp/) / [PDL1.0](https://www.digital.go.jp/resources/open_data/public_data_license_v1.0)
+- 利用規約: [不動産情報ライブラリ 利用規約](https://www.reinfolib.mlit.go.jp/help/termsOfUse)
+- 「不動産価格(取引価格・成約価格)情報の検索・ダウンロード」をもとに作成(取得時期: 2026年12月15日)
+
+### 加工について
+
+- 本リポジトリのデータは、上記を**加工して作成**したものです。
+- 主な加工内容は [`../docs/cleansing_rules.md`](../docs/cleansing_rules.md) にまとめています。
+  駅距離を30分単位に丸める、全角を半角にそろえる、「以上」などを数値にして判定列を付ける、といった処理をしているので、**元データとは値が違う列があります**。
+- さらに `sample.csv` / `sample_raw.csv` は、全体から1,500行を抜き出したものです(下の「サンプルについて」を参照)。
+
+### 国土交通省との関係
+
+- 本リポジトリのデータは、個人で作成したものであり、**国土交通省は共催、参加、後援、協賛、監修等を一切行っていません**。
+- 元のデータの内容を、国土交通省が保証するものではありません。
+
+### ライセンス
+
+| 対象 | 条件 |
+|---|---|
+| コード(`sql/` のSQL)とドキュメント | MIT ライセンス |
+| `data/` 内のデータ | 出典元の条件(PDL1.0)に従う |
+
+### 免責
+
+本リポジトリの内容を利用したことによる損害について、作成者は責任を負いません。
 不動産の購入・売却・投資の判断の根拠には、しないでください。
+元データは参考情報であり、最新でない場合や、地域を網羅していない場合があります。
+
+## サンプルについて
+
+- 次の2つを合わせて、1,500行です(seed 固定)。
+  1. **動作確認用の500行**: 全体からランダムに抽出し、クレンジングの効果が分かる行をわざと入れています。
+     - 取引額が極端に高い・低い行(外れ値)
+     - 「以上」「未満」「戦前」など、判定列が TRUE になる行
+     - 駅距離が範囲表記だった行
+     - 重複フラグが TRUE の行(**相方の行もセットで**入れています。サンプルだけで実行しても、重複判定が再現できます)
+  2. **VIEW 確認用の1,000行**: 取引の多い5駅(川崎・平塚・本厚木・戸塚・茅ケ崎)から、各200行を追加しています。
+     VIEW は「同じ駅・築年数・駅距離で3件以上」の組み合わせだけを集計するため、駅を絞らないと結果がほとんど出ません。
+- 外れ値は、元のデータに実際に入っていた値です。入力ミスの可能性があるものも含まれていますが、削除はしていません。
+- そのため、**サンプルは動きや形を確認するためのものです**。サンプルだけで集計しても、神奈川県全体の傾向にはなりません(特に、上の5駅は多めに入っています)。
+
+## 再現手順
+
+PostgreSQL と `psql` がある前提です。リポジトリの一番上のフォルダで実行します。
+
+```bash
+# 1. データベースを用意する(名前は何でもOK)
+createdb kanagawa_portfolio
+
+# 2. 生データ用のテーブルを作る
+psql -d kanagawa_portfolio -f sql/00_create_raw.sql
+
+# 3. サンプルの生データを取り込む
+psql -d kanagawa_portfolio -c "\copy public.kanagawa_raw FROM 'data/sample_raw.csv' WITH (FORMAT csv, HEADER true, ENCODING 'UTF8')"
+
+# 4. クレンジングを実行する(kanagawa_clean ができる)
+psql -d kanagawa_portfolio -f sql/01_clean.sql
+```
+
+結果は、次のようにして確認できます。
+
+```sql
+SELECT COUNT(*) FROM kanagawa_clean;                       -- 1500
+SELECT COUNT(*) FROM kanagawa_clean WHERE is_duplicate;    -- 4
+```
+
+`data/sample.csv` と見比べて、同じ値になっていれば再現できています。
+
+### VIEW(`02_view.sql`)を作る
+
+```bash
+psql -d kanagawa_portfolio -f sql/02_view.sql
+```
+
+```sql
+SELECT COUNT(*) FROM v_station_buildingyear_distance;      -- 41
+```
+
+サンプルでは41行です。全データ(約21.7万行)で実行すると、18,546行になります。
+全データでの結果の例は、ルートの README に載せています。
+
+## 注意
+
+- 元データは、公開されている取引価格・成約価格の情報です。個人名などは含まれていませんが、公開前に、利用規約を確認してください。
